@@ -1,0 +1,12 @@
+langgraph
+langchain
+langchain-google-genai
+fastapi
+uvicorn[standard]
+python-multipart
+streamlit
+pypdf
+fpdf2
+python-dotenv
+pydantic
+requests
