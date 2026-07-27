@@ -1,56 +1,47 @@
 """
 Voice I/O helpers.
 
-transcribe_audio(): sends raw audio bytes to Gemini as a multimodal input
-and gets back a plain-text transcript. No separate STT library needed --
-Gemini accepts audio directly.
+transcribe_audio(): sends raw audio bytes to the Hugging Face Whisper model
+via the Inference API and gets back a plain-text transcript.
 
-text_to_speech(): optional -- turns question text into spoken audio (MP3)
-using gTTS, if you want questions read aloud.
+text_to_speech(): turns question text into spoken audio (MP3) using gTTS.
 """
-import base64
+import os
 from io import BytesIO
 
-from langchain_core.messages import HumanMessage
-from utils.llm import get_llm
+from dotenv import load_dotenv
+from huggingface_hub import InferenceClient
+
+load_dotenv()
+
+HF_API_TOKEN = os.getenv("HF_API_TOKEN")
+WHISPER_MODEL = os.getenv("HF_WHISPER_MODEL", "openai/whisper-large-v3")
+
+_hf_client = InferenceClient(token=HF_API_TOKEN)
 
 
 def transcribe_audio(audio_bytes: bytes, mime_type: str = "audio/wav") -> str:
-    """Transcribe recorded speech to text via Gemini.
+    """Transcribe recorded speech to text via Hugging Face Whisper.
 
-    `mime_type` must match what you actually send -- st.audio_input()
-    returns WAV, so "audio/wav" is the right default for that source.
+    `mime_type` is accepted for API compatibility but the HF client
+    auto-detects the format from the raw bytes.
     """
     if not audio_bytes:
         raise ValueError("No audio data received.")
 
-    encoded = base64.b64encode(audio_bytes).decode("utf-8")
-
-    message = HumanMessage(content=[
-        {
-            "type": "text",
-            "text": (
-                "Transcribe this audio exactly as spoken. Return only the "
-                "transcript text, with no preamble, no quotes, and no "
-                "commentary."
-            ),
-        },
-        {
-            "type": "media",
-            "mime_type": mime_type,
-            "data": encoded,
-        },
-    ])
-
-    llm = get_llm(temperature=0.0)
-    response = llm.invoke([message])
-    return response.content.strip()
+    result = _hf_client.automatic_speech_recognition(
+        audio=audio_bytes,
+        model=WHISPER_MODEL,
+    )
+    # The result is an AutomaticSpeechRecognitionOutput with a .text attribute
+    text = result.text if hasattr(result, "text") else str(result)
+    return text.strip()
 
 
 def text_to_speech(text: str) -> bytes:
     """Convert text to spoken audio (MP3 bytes) using gTTS.
 
-    Optional -- only needed if you want the interview question read aloud.
+    Used to read interview questions aloud to the candidate.
     Requires `gTTS` in requirements.txt.
     """
     from gtts import gTTS  # imported lazily so gTTS is optional unless used

@@ -4,7 +4,7 @@ Graph state and structured-output schemas for the AI Interview Preparation Agent
 InterviewState is what flows through every LangGraph node (must stay
 checkpointer-serializable, so plain dict-like fields only -- no PDF bytes,
 no live objects). The Pydantic models below are used with
-`.with_structured_output(...)` when calling Gemini, so each node gets back
+`.with_structured_output(...)` when calling the LLM, so each node gets back
 a validated object instead of free-form text.
 """
 from typing import TypedDict, List, Dict, Optional, Literal, Any
@@ -30,7 +30,7 @@ class QuestionItem(BaseModel):
 
 
 class QuestionSet(BaseModel):
-    """Wrapper so Gemini's structured output returns a single object
+    """Wrapper so structured output returns a single object
     (a bare List[QuestionItem] is not a valid top-level schema)."""
     questions: List[QuestionItem]
 

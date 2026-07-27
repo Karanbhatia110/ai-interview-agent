@@ -7,10 +7,11 @@ MemorySaver checkpointer keeps the paused state between requests, so
 /submit_answer) left off.
 """
 import uuid
+from io import BytesIO
 from typing import Dict
-from utils.voice import transcribe_audio
+from utils.voice import transcribe_audio, text_to_speech
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from langgraph.types import Command
 
 from graph.workflow import interview_graph
@@ -160,6 +161,30 @@ async def final_report_pdf(session_id: str):
     path = f"/tmp/report_{session_id}.pdf"
     build_report_pdf(report, path)
     return FileResponse(path, filename="interview_report.pdf", media_type="application/pdf")
+
+
+@router.get("/tts_question")
+async def tts_question(session_id: str):
+    """Convert the current pending question to speech (MP3) and return it."""
+    state = interview_graph.get_state(_thread_config(session_id)).values
+    if not state or not state.get("questions"):
+        raise HTTPException(404, "No active interview for this session.")
+
+    idx = state["current_question_index"]
+    if idx >= len(state["questions"]):
+        raise HTTPException(404, "This interview has already finished.")
+
+    question_text = state["questions"][idx]["question"]
+    try:
+        audio_bytes = text_to_speech(question_text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    return StreamingResponse(
+        BytesIO(audio_bytes),
+        media_type="audio/mpeg",
+        headers={"Content-Disposition": "inline; filename=question.mp3"},
+    )
 
 
 @router.get("/sessions")

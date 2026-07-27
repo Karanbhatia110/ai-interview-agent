@@ -1,6 +1,7 @@
 langgraph
 langchain
-langchain-google-genai
+langchain-huggingface
+huggingface_hub
 fastapi
 uvicorn[standard]
 python-multipart
@@ -10,3 +11,4 @@ fpdf2
 python-dotenv
 pydantic
 requests
+gTTS

@@ -12,7 +12,7 @@ from langgraph.types import interrupt
 from graph.state import (
     SkillProfile, QuestionSet, AnswerEvaluation, WeaknessAnalysis, FinalReportModel,
 )
-from utils.llm import get_llm
+from utils.llm import invoke_structured
 from utils.prompts import (
     SKILL_EXTRACTION_PROMPT,
     QUESTION_GENERATION_PROMPT,
@@ -35,10 +35,8 @@ def skill_extraction_node(state):
     """Node 2: Extract technical skills, tools, projects, experience level."""
     if state.get("error"):
         return {}
-    llm = get_llm(temperature=0.2).with_structured_output(SkillProfile)
-    result: SkillProfile = llm.invoke(
-        SKILL_EXTRACTION_PROMPT.format(resume_text=state["resume_text"])
-    )
+    prompt = SKILL_EXTRACTION_PROMPT.format(resume_text=state["resume_text"])
+    result: SkillProfile = invoke_structured(prompt, SkillProfile, temperature=0.2)
     return {"skills": result.model_dump()}
 
 
@@ -47,14 +45,12 @@ def question_generation_node(state):
     Project-based / Behavioral categories, tuned to role + difficulty."""
     if state.get("error"):
         return {}
-    llm = get_llm(temperature=0.6).with_structured_output(QuestionSet)
-    result: QuestionSet = llm.invoke(
-        QUESTION_GENERATION_PROMPT.format(
-            role=state["role"],
-            difficulty=state["difficulty"],
-            skills=json.dumps(state["skills"]),
-        )
+    prompt = QUESTION_GENERATION_PROMPT.format(
+        role=state["role"],
+        difficulty=state["difficulty"],
+        skills=json.dumps(state["skills"]),
     )
+    result: QuestionSet = invoke_structured(prompt, QuestionSet, temperature=0.6)
     return {
         "questions": [q.model_dump() for q in result.questions],
         "current_question_index": 0,
@@ -63,13 +59,7 @@ def question_generation_node(state):
 
 def mock_interview_node(state):
     """Node 4: Present the current question and PAUSE the graph until an
-    answer arrives via Command(resume=answer) from /submit_answer.
-
-    Note: everything after `interrupt(...)` only runs once the graph is
-    resumed -- while paused, `state["current_question"]` is NOT yet updated,
-    so callers reconstruct the pending question from
-    questions[current_question_index] instead (see api/routes.py).
-    """
+    answer arrives via Command(resume=answer) from /submit_answer."""
     idx = state["current_question_index"]
     current_question = state["questions"][idx]
     answer = interrupt({
@@ -84,14 +74,12 @@ def mock_interview_node(state):
 def answer_evaluation_node(state):
     """Node 5: Score the most recent answer; append to scores/feedback and
     advance the question index."""
-    llm = get_llm(temperature=0.2).with_structured_output(AnswerEvaluation)
-    result: AnswerEvaluation = llm.invoke(
-        ANSWER_EVALUATION_PROMPT.format(
-            question=state["current_question"]["question"],
-            category=state["current_question"]["category"],
-            answer=state["user_answer"],
-        )
+    prompt = ANSWER_EVALUATION_PROMPT.format(
+        question=state["current_question"]["question"],
+        category=state["current_question"]["category"],
+        answer=state["user_answer"],
     )
+    result: AnswerEvaluation = invoke_structured(prompt, AnswerEvaluation, temperature=0.2)
     eval_dict = result.model_dump()
     scores = state.get("scores", []) + [eval_dict]
     feedback = state.get("feedback", []) + [{
@@ -118,10 +106,8 @@ def route_after_evaluation(state):
 def weakness_analysis_node(state):
     """Node 7: Look across all per-question feedback to find recurring
     weak/strong topics and recommend study areas."""
-    llm = get_llm(temperature=0.3).with_structured_output(WeaknessAnalysis)
-    result: WeaknessAnalysis = llm.invoke(
-        WEAKNESS_ANALYSIS_PROMPT.format(feedback=json.dumps(state["feedback"]))
-    )
+    prompt = WEAKNESS_ANALYSIS_PROMPT.format(feedback=json.dumps(state["feedback"]))
+    result: WeaknessAnalysis = invoke_structured(prompt, WeaknessAnalysis, temperature=0.3)
     return {"weak_topics": result.model_dump()}
 
 

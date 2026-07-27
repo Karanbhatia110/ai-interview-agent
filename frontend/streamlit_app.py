@@ -39,7 +39,10 @@ if st.session_state.stage == "upload":
             st.session_state.stage = "setup"
             st.rerun()
         else:
-            st.error(resp.json().get("detail", "Upload failed."))
+            try:
+                st.error(resp.json().get("detail", "Upload failed."))
+            except Exception:
+                st.error(f"Upload failed (HTTP {resp.status_code}): {resp.text[:300]}")
 
 # ---------- Stage: setup ----------
 elif st.session_state.stage == "setup":
@@ -57,7 +60,10 @@ elif st.session_state.stage == "setup":
             st.session_state.stage = "interview"
             st.rerun()
         else:
-            st.error(resp.json().get("detail", "Could not start interview."))
+            try:
+                st.error(resp.json().get("detail", "Could not start interview."))
+            except Exception:
+                st.error(f"Could not start interview (HTTP {resp.status_code}): {resp.text[:500]}")
 
 # ---------- Stage: interview ----------
 elif st.session_state.stage == "interview":
@@ -70,11 +76,27 @@ elif st.session_state.stage == "interview":
     st.caption(f"{question['category']} · {question['difficulty']}")
     st.write(question["question"])
 
-    # NOTE: voice input isn't wired in here -- this build follows the text
-    # answer-box spec. To add voice back: capture audio with
-    # st.audio_input(), transcribe it (e.g. send the bytes to Gemini as a
-    # multimodal input, or run local Whisper), and set `answer_text` from
-    # the transcription instead of the text_area below.
+    # ---- Play question aloud via TTS ----
+    tts_key = f"tts_audio_{q_num}"
+    if tts_key not in st.session_state:
+        try:
+            tts_resp = requests.get(
+                f"{API_BASE}/tts_question",
+                params={"session_id": st.session_state.session_id},
+            )
+            if tts_resp.ok:
+                st.session_state[tts_key] = tts_resp.content
+            else:
+                st.session_state[tts_key] = None
+        except requests.exceptions.ConnectionError:
+            st.session_state[tts_key] = None
+
+    if st.session_state.get(tts_key):
+        st.audio(st.session_state[tts_key], format="audio/mpeg")
+
+    # NOTE: voice input is wired via /transcribe_answer which uses
+    # Hugging Face Whisper. Record audio with st.audio_input(), send it
+    # to the backend for transcription, and populate the text area.
     st.markdown("🎙️ Speak your answer, or type it below")
     audio = st.audio_input("Record answer", key=f"audio_{q_num}")
 
@@ -88,7 +110,10 @@ elif st.session_state.stage == "interview":
         if resp.ok:
             st.session_state[transcript_key] = resp.json()["text"]
         else:
-            st.error(resp.json().get("detail", "Transcription failed."))
+            try:
+                st.error(resp.json().get("detail", "Transcription failed."))
+            except Exception:
+                st.error(f"Transcription failed (HTTP {resp.status_code}): {resp.text[:300]}")
             st.session_state[transcript_key] = ""
 
     answer_text = st.text_area(
@@ -113,7 +138,10 @@ elif st.session_state.stage == "interview":
                 st.session_state.current_payload = data
             st.rerun()
         else:
-            st.error(resp.json().get("detail", "Could not submit answer."))
+            try:
+                st.error(resp.json().get("detail", "Could not submit answer."))
+            except Exception:
+                st.error(f"Could not submit answer (HTTP {resp.status_code}): {resp.text[:300]}")
 
 # ---------- Stage: report ----------
 elif st.session_state.stage == "report":
